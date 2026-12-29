@@ -9,8 +9,9 @@ import {
   temperatureLevel,
   type Level
 } from '../format.js'
-import { CORE_PATH, STAT } from '../metrics.js'
-import { booleanValue, numberValue, useStore } from '../store.js'
+import { extremes } from '../history.js'
+import { CHART_SERIES, CORE_PATH, formatSeriesValue, STAT, type StatKey } from '../metrics.js'
+import { booleanValue, numberValue, shownSeries, useStore } from '../store.js'
 
 export function PowerWarning() {
   const values = useStore((s) => s.values)
@@ -56,6 +57,22 @@ export function PowerWarning() {
   return null
 }
 
+// The lowest and highest value of a charted stat over the period the charts
+// show, for the line under a tile's value.
+function Extremes({ stat }: { stat: StatKey }) {
+  const data = useStore(shownSeries)
+  const column = CHART_SERIES.findIndex((s) => s.key === stat)
+  const series = CHART_SERIES[column]
+  const extreme = extremes(data, column)
+  if (!series || !extreme) return null
+  return (
+    <small title="Lowest and highest in the period the charts show">
+      min&nbsp;{formatSeriesValue(series, extreme.min)} · max&nbsp;
+      {formatSeriesValue(series, extreme.max)}
+    </small>
+  )
+}
+
 export function Tiles() {
   const values = useStore((s) => s.values)
   const n = (path: string) => numberValue(values, path)
@@ -80,8 +97,11 @@ export function Tiles() {
         title="CPU temperature"
         value={formatCelsius(temperature)}
         level={temperatureLevel(temperature)}
-      />
+      >
+        <Extremes stat="temperature" />
+      </Tile>
       <Tile title="CPU load" value={formatPercent(n(STAT.utilisation))}>
+        <Extremes stat="utilisation" />
         {cores.length > 0 && (
           <div className="cores">
             {cores.map(({ core, value }) => (
@@ -99,6 +119,7 @@ export function Tiles() {
         <small>
           {formatBytes(n(STAT.memoryUsed))} of {formatBytes(n(STAT.memoryTotal))}
         </small>
+        <Extremes stat="memoryUtilisation" />
       </Tile>
       <Tile
         title="Storage"
@@ -109,6 +130,7 @@ export function Tiles() {
         <small>
           {formatBytes(n(STAT.storageUsed))} of {formatBytes(n(STAT.storageCapacity))}
         </small>
+        <Extremes stat="storageUtilisation" />
       </Tile>
       <Tile title="Running for" value={formatDuration(n(STAT.uptime))}>
         <small>Load {load.map((l) => (l === undefined ? '–' : l.toFixed(2))).join(' · ')}</small>

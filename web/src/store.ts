@@ -113,3 +113,8 @@ export function booleanValue(values: Values, path: string): boolean | undefined 
   const v = values[path]
   return typeof v === 'boolean' ? v : undefined
 }
+
+// What the charts show: the live samples or the history of the chosen range.
+export function shownSeries(state: Pick<State, 'range' | 'live' | 'history'>): SeriesData | null {
+  return state.range === 'live' ? state.live : state.history
+}
