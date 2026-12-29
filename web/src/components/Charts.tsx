@@ -203,7 +203,8 @@ function Chart({
 
 // A dashed line at the lowest and at the highest value, each labelled with
 // its value: the high label above its line and the low one below, unless
-// that would leave the plot.
+// that would leave the plot or cover the other label. Equal values share
+// one line and one label.
 function drawExtremes(
   u: uPlot,
   series: ChartSeries,
@@ -216,34 +217,48 @@ function drawExtremes(
   const textHeight = EXTREME_FONT_PX * ratio
   const top = bbox.top
   const bottom = bbox.top + bbox.height
+  const right = bbox.left + bbox.width - pad
   ctx.save()
   ctx.strokeStyle = look.color
-  ctx.fillStyle = look.color
   ctx.lineWidth = ratio
   ctx.setLineDash(EXTREME_DASH.map((d) => d * ratio))
   ctx.font = `${String(textHeight)}px ${look.fontFamily}`
   ctx.textAlign = 'right'
-  const lines = [
-    { value: e.max, label: `max ${formatSeriesValue(series, e.max)}`, above: true },
-    { value: e.min, label: `min ${formatSeriesValue(series, e.min)}`, above: false }
-  ]
+  ctx.textBaseline = 'top'
+  const maxText = formatSeriesValue(series, e.max)
+  const minText = formatSeriesValue(series, e.min)
+  const lines =
+    maxText === minText
+      ? [{ value: e.max, label: `min = max ${maxText}`, above: true }]
+      : [
+          { value: e.max, label: `max ${maxText}`, above: true },
+          { value: e.min, label: `min ${minText}`, above: false }
+        ]
+  let taken: { top: number; bottom: number } | null = null
   for (const { value, label, above } of lines) {
     const y = Math.round(u.valToPos(value, 'y', true))
     ctx.beginPath()
     ctx.moveTo(bbox.left, y)
     ctx.lineTo(bbox.left + bbox.width, y)
     ctx.stroke()
-    const fitsAbove = y - pad - textHeight >= top
-    const fitsBelow = y + pad + textHeight <= bottom
+    const placeAbove = (from: number) => from - pad - textHeight
+    const placeBelow = (from: number) => from + pad
+    const fitsAbove = placeAbove(y) >= top
+    const fitsBelow = placeBelow(y) + textHeight <= bottom
     const labelAbove = above ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove
+    let textTop = labelAbove ? placeAbove(y) : placeBelow(y)
+    if (taken && textTop < taken.bottom && textTop + textHeight > taken.top) {
+      textTop =
+        placeBelow(taken.bottom) + textHeight <= bottom
+          ? placeBelow(taken.bottom)
+          : placeAbove(taken.top)
+    }
+    taken = { top: textTop, bottom: textTop + textHeight }
     // A backing keeps the label readable where the chart line runs through it.
     const width = ctx.measureText(label).width
-    const right = bbox.left + bbox.width - pad
-    const textTop = labelAbove ? y - pad - textHeight : y + pad
     ctx.fillStyle = look.backing
     ctx.fillRect(right - width - pad / 2, textTop, width + pad, textHeight)
     ctx.fillStyle = look.color
-    ctx.textBaseline = 'top'
     ctx.fillText(label, right, textTop)
   }
   ctx.restore()
