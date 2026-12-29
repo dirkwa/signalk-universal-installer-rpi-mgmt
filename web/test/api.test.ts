@@ -36,6 +36,26 @@ describe('runPowerAction', () => {
   })
 })
 
+describe('runPowerAction without the Updater engine', () => {
+  it('restarts through Signal K when the Updater proxy answers 502', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(answer(502)).mockResolvedValueOnce(answer(200))
+    vi.stubGlobal('fetch', fetch)
+    await runPowerAction('restart')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/skServer/restart',
+      expect.objectContaining({ method: 'PUT' })
+    )
+  })
+
+  it('counts a dropped connection on the Updater restart as done', async () => {
+    const fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetch)
+    await runPowerAction('restart')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('fetchHostPower', () => {
   it('is available when the Updater says so', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, '{"available":true}')))
