@@ -1,18 +1,39 @@
 import { useEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
-import { fetchHistory } from '../api.js'
-import { historyQuery, RANGES, seriesFromHistory, type SeriesData } from '../history.js'
-import { CHART_SERIES, type ChartSeries } from '../metrics.js'
-import { useStore } from '../store.js'
+import { fetchHistory, HttpError } from '../api.js'
+import {
+  extremes,
+  historyQuery,
+  RANGES,
+  seriesFromHistory,
+  type Extremes,
+  type Range,
+  type SeriesData
+} from '../history.js'
+import { CHART_SERIES, formatSeriesValue, type ChartSeries } from '../metrics.js'
+import { shownSeries, useStore } from '../store.js'
 
 const CHART_HEIGHT = 160
+const BAD_REQUEST = 400
+const EXTREME_DASH = [4, 4]
+const EXTREME_LABEL_PAD = 4
+const EXTREME_FONT_PX = 12
+
+// A provider that rejects min and max is asked again for the averages alone.
+async function loadHistory(prefix: string, range: Range): Promise<SeriesData> {
+  try {
+    return seriesFromHistory(await fetchHistory(historyQuery(prefix, range)), prefix)
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status !== BAD_REQUEST) throw err
+    return seriesFromHistory(await fetchHistory(historyQuery(prefix, range, false)), prefix)
+  }
+}
 
 export function Charts({ prefix }: { prefix: string }) {
   const range = useStore((s) => s.range)
   const hasHistory = useStore((s) => s.hasHistory)
-  const live = useStore((s) => s.live)
-  const history = useStore((s) => s.history)
+  const data = useStore(shownSeries)
   const historyError = useStore((s) => s.historyError)
   const setRange = useStore((s) => s.setRange)
   const setHistory = useStore((s) => s.setHistory)
@@ -21,9 +42,9 @@ export function Charts({ prefix }: { prefix: string }) {
     const selected = RANGES.find((r) => r.id === range)
     if (!selected || selected.id === 'live') return
     let cancelled = false
-    fetchHistory(historyQuery(prefix, selected))
-      .then((response) => {
-        if (!cancelled) setHistory(seriesFromHistory(response, prefix))
+    loadHistory(prefix, selected)
+      .then((series) => {
+        if (!cancelled) setHistory(series)
       })
       .catch((err: unknown) => {
         if (!cancelled) setHistory(null, err instanceof Error ? err.message : String(err))
@@ -33,7 +54,6 @@ export function Charts({ prefix }: { prefix: string }) {
     }
   }, [prefix, range, setHistory])
 
-  const data = range === 'live' ? live : history
   const windowSeconds = RANGES.find((r) => r.id === range)?.seconds ?? 0
   const ranges = hasHistory ? RANGES : RANGES.filter((r) => r.id === 'live')
 
@@ -93,6 +113,7 @@ function Chart({
   const plot = useRef<uPlot | null>(null)
   // Read by the x scale on every redraw, so the chart is created only once.
   const span = useRef({ seconds: windowSeconds, end: 0 })
+  const shownExtreme = useRef<Extremes | null>(null)
 
   useEffect(() => {
     const el = box.current
@@ -100,6 +121,9 @@ function Chart({
     const style = getComputedStyle(el)
     const color = style.getPropertyValue('--chart-line').trim()
     const grid = style.getPropertyValue('--chart-grid').trim()
+    const extremeColor = style.getPropertyValue('--chart-extreme').trim()
+    const card = style.getPropertyValue('--card').trim()
+    const fontFamily = style.fontFamily
     const axis = { stroke: style.color, grid: { stroke: grid }, ticks: { stroke: grid } }
     plot.current = new uPlot(
       {
@@ -114,7 +138,30 @@ function Chart({
             time: true,
             range: () => [span.current.end - span.current.seconds, span.current.end]
           },
-          ...(series.unit === '%' ? { y: { range: [0, 100] } } : {})
+          // Lows and highs can lie outside the averages drawn, so the
+          // scale makes room for them.
+          y:
+            series.unit === '%'
+              ? { range: [0, 100] }
+              : {
+                  range: (_u, min, max) => {
+                    const e = shownExtreme.current
+                    return uPlot.rangeNum(
+                      Math.min(min, e?.min ?? min),
+                      Math.max(max, e?.max ?? max),
+                      0.1,
+                      true
+                    )
+                  }
+                }
+        },
+        hooks: {
+          draw: [
+            (u) => {
+              const e = shownExtreme.current
+              if (e) drawExtremes(u, series, e, { color: extremeColor, backing: card, fontFamily })
+            }
+          ]
         },
         axes: [axis, { ...axis, size: 48 }],
         series: [{}, { label: series.label, stroke: color, width: 2, spanGaps: false }]
@@ -136,6 +183,7 @@ function Chart({
   useEffect(() => {
     // The axis ends now, so a provider that stopped recording shows as a gap.
     span.current = { seconds: windowSeconds, end: Date.now() / 1000 }
+    shownExtreme.current = extremes(data, column)
     plot.current?.setData([data?.times ?? [], data?.columns[column] ?? []])
   }, [data, column, windowSeconds])
 
@@ -151,4 +199,52 @@ function Chart({
       <div ref={box} className="chart-box" />
     </figure>
   )
+}
+
+// A dashed line at the lowest and at the highest value, each labelled with
+// its value: the high label above its line and the low one below, unless
+// that would leave the plot.
+function drawExtremes(
+  u: uPlot,
+  series: ChartSeries,
+  e: Extremes,
+  look: { color: string; backing: string; fontFamily: string }
+) {
+  const { ctx, bbox } = u
+  const ratio = window.devicePixelRatio || 1
+  const pad = EXTREME_LABEL_PAD * ratio
+  const textHeight = EXTREME_FONT_PX * ratio
+  const top = bbox.top
+  const bottom = bbox.top + bbox.height
+  ctx.save()
+  ctx.strokeStyle = look.color
+  ctx.fillStyle = look.color
+  ctx.lineWidth = ratio
+  ctx.setLineDash(EXTREME_DASH.map((d) => d * ratio))
+  ctx.font = `${String(textHeight)}px ${look.fontFamily}`
+  ctx.textAlign = 'right'
+  const lines = [
+    { value: e.max, label: `max ${formatSeriesValue(series, e.max)}`, above: true },
+    { value: e.min, label: `min ${formatSeriesValue(series, e.min)}`, above: false }
+  ]
+  for (const { value, label, above } of lines) {
+    const y = Math.round(u.valToPos(value, 'y', true))
+    ctx.beginPath()
+    ctx.moveTo(bbox.left, y)
+    ctx.lineTo(bbox.left + bbox.width, y)
+    ctx.stroke()
+    const fitsAbove = y - pad - textHeight >= top
+    const fitsBelow = y + pad + textHeight <= bottom
+    const labelAbove = above ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove
+    // A backing keeps the label readable where the chart line runs through it.
+    const width = ctx.measureText(label).width
+    const right = bbox.left + bbox.width - pad
+    const textTop = labelAbove ? y - pad - textHeight : y + pad
+    ctx.fillStyle = look.backing
+    ctx.fillRect(right - width - pad / 2, textTop, width + pad, textHeight)
+    ctx.fillStyle = look.color
+    ctx.textBaseline = 'top'
+    ctx.fillText(label, right, textTop)
+  }
+  ctx.restore()
 }

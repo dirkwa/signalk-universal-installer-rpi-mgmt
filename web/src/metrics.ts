@@ -34,6 +34,7 @@ export interface ChartSeries {
   key: StatKey
   label: string
   unit: string
+  decimals: number
   // Converts the Signal K value (SI units, ratios) to what the chart shows.
   toDisplay: (value: number) => number
 }
@@ -41,8 +42,18 @@ export interface ChartSeries {
 const percent = (ratio: number): number => ratio * 100
 
 export const CHART_SERIES: readonly ChartSeries[] = [
-  { key: 'temperature', label: 'CPU temperature', unit: '°C', toDisplay: kelvinToCelsius },
-  { key: 'utilisation', label: 'CPU load', unit: '%', toDisplay: percent },
-  { key: 'memoryUtilisation', label: 'Memory in use', unit: '%', toDisplay: percent },
-  { key: 'storageUtilisation', label: 'Storage in use', unit: '%', toDisplay: percent }
+  {
+    key: 'temperature',
+    label: 'CPU temperature',
+    unit: '°C',
+    decimals: 0,
+    toDisplay: kelvinToCelsius
+  },
+  { key: 'utilisation', label: 'CPU load', unit: '%', decimals: 0, toDisplay: percent },
+  { key: 'memoryUtilisation', label: 'Memory in use', unit: '%', decimals: 0, toDisplay: percent },
+  { key: 'storageUtilisation', label: 'Storage in use', unit: '%', decimals: 0, toDisplay: percent }
 ]
+
+export function formatSeriesValue(series: ChartSeries, value: number): string {
+  return `${value.toFixed(series.decimals)}\u00a0${series.unit}`
+}

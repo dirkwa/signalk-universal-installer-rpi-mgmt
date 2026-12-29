@@ -13,6 +13,7 @@
   --alarm-bg: #fde3e3;
   --chart-line: #1f6fd1;
   --chart-grid: #d9dfe7;
+  --chart-extreme: #8a5a00;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -30,6 +31,7 @@
     --alarm-bg: #46201f;
     --chart-line: #6aa8f0;
     --chart-grid: #2c3846;
+    --chart-extreme: #e0b25a;
   }
 }
 
@@ -212,6 +214,7 @@ a {
 }
 
 .tile small {
+  display: block;
   color: var(--muted);
 }
 

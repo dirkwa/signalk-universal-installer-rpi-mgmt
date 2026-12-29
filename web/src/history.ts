@@ -1,5 +1,5 @@
 import type { ValuesResponse } from '@signalk/server-api/history'
-import { CHART_SERIES, STAT } from './metrics.js'
+import { CHART_SERIES, STAT, type ChartSeries } from './metrics.js'
 
 export type RangeId = 'live' | '1h' | '24h' | '7d'
 
@@ -21,18 +21,33 @@ export const RANGES: readonly Range[] = [
 const POINTS_PER_CHART = 360
 
 // One time axis (unix seconds) and one column per chart series, in the
-// order of CHART_SERIES; the shape uPlot draws.
+// order of CHART_SERIES; the shape uPlot draws. History rows also carry each
+// bucket's lowest and highest value, which the averages smooth away.
 export interface SeriesData {
   times: number[]
   columns: (number | null)[][]
+  lows?: (number | null)[][]
+  highs?: (number | null)[][]
+}
+
+export interface Extremes {
+  min: number
+  max: number
 }
 
 export function emptySeries(): SeriesData {
   return { times: [], columns: CHART_SERIES.map(() => []) }
 }
 
-export function historyQuery(prefix: string, range: Range): string {
-  const paths = CHART_SERIES.map((s) => `${prefix}.${STAT[s.key]}:average`).join(',')
+const SPREAD_METHODS = ['average', 'min', 'max'] as const
+
+// Without the spread only the averages are asked for, for a provider that
+// rejects min and max.
+export function historyQuery(prefix: string, range: Range, withSpread = true): string {
+  const methods = withSpread ? SPREAD_METHODS : (['average'] as const)
+  const paths = CHART_SERIES.flatMap((s) =>
+    methods.map((method) => `${prefix}.${STAT[s.key]}:${method}`)
+  ).join(',')
   const resolution = Math.max(1, Math.round(range.seconds / POINTS_PER_CHART))
   const params = new URLSearchParams({
     paths,
@@ -42,24 +57,55 @@ export function historyQuery(prefix: string, range: Range): string {
   return `/signalk/v2/api/history/values?${params.toString()}`
 }
 
-// Columns are matched by path, since a provider may leave out a path it never
-// recorded.
+// Columns are matched by path and method, since a provider may leave out a
+// path it never recorded or a method it does not support.
 export function seriesFromHistory(response: ValuesResponse, prefix: string): SeriesData {
-  const data = emptySeries()
-  const columnOf = CHART_SERIES.map((series) =>
-    response.values.findIndex((v) => v.path === `${prefix}.${STAT[series.key]}`)
-  )
+  const data: SeriesData = {
+    ...emptySeries(),
+    lows: CHART_SERIES.map(() => []),
+    highs: CHART_SERIES.map(() => [])
+  }
+  const columnOf = (series: ChartSeries, method: string) =>
+    response.values.findIndex(
+      (v) => v.path === `${prefix}.${STAT[series.key]}` && v.method === method
+    )
+  const columns = CHART_SERIES.map((series) => ({
+    average: columnOf(series, 'average'),
+    min: columnOf(series, 'min'),
+    max: columnOf(series, 'max')
+  }))
   for (const row of response.data) {
     const time = Date.parse(row[0]) / 1000
     if (Number.isNaN(time)) continue
     data.times.push(time)
     CHART_SERIES.forEach((series, i) => {
-      const column = columnOf[i] ?? -1
-      const value = column < 0 ? null : row[column + 1]
-      data.columns[i]?.push(typeof value === 'number' ? series.toDisplay(value) : null)
+      const at = columns[i]
+      const read = (column: number | undefined): number | null => {
+        const value = column === undefined || column < 0 ? null : row[column + 1]
+        return typeof value === 'number' ? series.toDisplay(value) : null
+      }
+      const average = read(at?.average)
+      data.columns[i]?.push(average)
+      data.lows?.[i]?.push(read(at?.min) ?? average)
+      data.highs?.[i]?.push(read(at?.max) ?? average)
     })
   }
   return data
+}
+
+// The lowest and highest value of one series over the data shown; null
+// while it holds no value.
+export function extremes(data: SeriesData | null, column: number): Extremes | null {
+  if (!data) return null
+  let min = Infinity
+  let max = -Infinity
+  for (const value of data.lows?.[column] ?? data.columns[column] ?? []) {
+    if (value !== null && value < min) min = value
+  }
+  for (const value of data.highs?.[column] ?? data.columns[column] ?? []) {
+    if (value !== null && value > max) max = value
+  }
+  return min <= max ? { min, max } : null
 }
 
 // Appends one live sample and drops what has scrolled out of the window.
