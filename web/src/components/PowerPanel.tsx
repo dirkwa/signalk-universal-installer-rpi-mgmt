@@ -38,9 +38,10 @@ export function PowerPanel() {
 
   let hint: string | null = null
   if (access && !isAdmin) hint = 'Log in as an administrator to use these buttons.'
-  else if (hostPower === null)
-    hint = 'Rebooting and powering off need the Updater plugin of the Universal Installer.'
-  else if (!hostPower)
+  else if (hostPower === 'missing')
+    hint =
+      'Rebooting and powering off are available on computers set up with the Signal K Universal Installer.'
+  else if (hostPower === 'not-set-up')
     hint = 'Rebooting and powering off are not set up on this computer; run the installer again.'
 
   return (
@@ -48,7 +49,7 @@ export function PowerPanel() {
       <div className="power-buttons">
         {ACTIONS.map((action) => {
           const text = ACTION_TEXT[action]
-          const disabled = !isAdmin || (action !== 'restart' && hostPower !== true)
+          const disabled = !isAdmin || (action !== 'restart' && hostPower !== 'available')
           return (
             <button
               key={action}

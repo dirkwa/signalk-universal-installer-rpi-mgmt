@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runPowerAction } from '../src/api.js'
+import { fetchHostPower, runPowerAction } from '../src/api.js'
 
 function answer(status: number, body = ''): Response {
   return new Response(body, { status })
@@ -33,5 +33,27 @@ describe('runPowerAction', () => {
       '/skServer/restart',
       expect.objectContaining({ method: 'PUT' })
     )
+  })
+})
+
+describe('fetchHostPower', () => {
+  it('is available when the Updater says so', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, '{"available":true}')))
+    await expect(fetchHostPower()).resolves.toBe('available')
+  })
+
+  it('is not set up when the Updater answers without the power rule', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(200, '{"available":false}')))
+    await expect(fetchHostPower()).resolves.toBe('not-set-up')
+  })
+
+  it('is missing without the Updater', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(404)))
+    await expect(fetchHostPower()).resolves.toBe('missing')
+  })
+
+  it("is missing when the Updater's engine does not answer", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer(502)))
+    await expect(fetchHostPower()).resolves.toBe('missing')
   })
 })
