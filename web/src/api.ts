@@ -121,12 +121,15 @@ const ACTION_TIMEOUT_MS = 15_000
 // gets no answer has done its job. That covers a dropped connection (fetch
 // rejects with a TypeError), a gateway error, and a request still hanging
 // when the server is already gone (the timeout).
+function connectionLost(err: unknown): boolean {
+  return err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError')
+}
+
 async function requestUntilDown(path: string, method: string): Promise<void> {
   try {
     await request(path, { method, signal: AbortSignal.timeout(ACTION_TIMEOUT_MS) })
   } catch (err) {
-    if (err instanceof TypeError) return
-    if (err instanceof DOMException && err.name === 'TimeoutError') return
+    if (connectionLost(err)) return
     if (err instanceof HttpError && GATEWAY_ERRORS.has(err.status)) return
     throw err
   }
@@ -138,10 +141,16 @@ export async function runPowerAction(action: PowerAction): Promise<void> {
     return
   }
   try {
-    await requestUntilDown(`${UPDATER_CONSOLE}/api/signalk/restart`, 'POST')
+    await request(`${UPDATER_CONSOLE}/api/signalk/restart`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(ACTION_TIMEOUT_MS)
+    })
   } catch (err) {
-    // Without a working Updater the server restarts itself.
+    if (connectionLost(err)) return
     if (!(err instanceof HttpError)) throw err
+    // Any answer that is an error, a gateway error included, comes from
+    // Signal K's proxy to the Updater while Signal K is still up: without a
+    // working Updater the server restarts itself.
     await requestUntilDown('/skServer/restart', 'PUT')
   }
 }
