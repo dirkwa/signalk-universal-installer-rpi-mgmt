@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Access, PowerAction, StatsPlugin, SystemInfo } from './api.js'
+import type { Access, HostPower, PowerAction, StatsPlugin, SystemInfo } from './api.js'
 import { appendSample, emptySeries, RANGES, type RangeId, type SeriesData } from './history.js'
 import { CHART_SERIES, STAT } from './metrics.js'
 import type { Connection, StreamValue } from './stream.js'
@@ -24,7 +24,7 @@ interface State {
   access: Access | null
   stats: StatsPlugin | null
   system: SystemInfo | null
-  hostPower: boolean | null
+  hostPower: HostPower | null
   hasHistory: boolean
   connection: Connection
   // Values relative to the stats prefix, as published (SI units, ratios).

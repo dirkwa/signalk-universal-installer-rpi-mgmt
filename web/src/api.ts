@@ -92,23 +92,29 @@ export async function fetchSystemInfo(): Promise<SystemInfo> {
   }
 }
 
-// null when the Updater is not installed; false when it is but the installer
-// has not set up the power units on this host.
-export async function fetchHostPowerAvailable(): Promise<boolean | null> {
+// A proxy answers with one of these when the server behind it is down or not
+// there at all.
+const GATEWAY_ERRORS = new Set([502, 503, 504])
+
+// 'missing' when the Updater cannot do it here: it is not installed, or its
+// engine, which only the Universal Installer runs, does not answer. Then the
+// computer was set up some other way. 'not-set-up' when the engine answers
+// but the installer's power rule is missing.
+export type HostPower = 'available' | 'not-set-up' | 'missing'
+
+export async function fetchHostPower(): Promise<HostPower> {
   try {
     const body = await request(`${UPDATER_CONSOLE}/api/host/power`)
-    return isRecord(body) && body.available === true
+    return isRecord(body) && body.available === true ? 'available' : 'not-set-up'
   } catch (err) {
-    if (err instanceof HttpError && err.status === 404) return null
+    if (err instanceof HttpError && (err.status === 404 || GATEWAY_ERRORS.has(err.status)))
+      return 'missing'
     throw err
   }
 }
 
 export type PowerAction = 'restart' | 'reboot' | 'poweroff'
 
-// A proxy in front of a server that went down mid-request answers with one of
-// these instead of dropping the connection.
-const GATEWAY_ERRORS = new Set([502, 503, 504])
 const ACTION_TIMEOUT_MS = 15_000
 
 // Each action takes the server, and the request with it, down: a request that

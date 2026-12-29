@@ -3,7 +3,7 @@ import {
   DEFAULT_STATS_PREFIX,
   fetchAccess,
   fetchHasHistory,
-  fetchHostPowerAvailable,
+  fetchHostPower,
   fetchStatsPlugin,
   fetchSystemInfo,
   type StatsPlugin
@@ -53,12 +53,12 @@ export function App() {
             setLoaded({ system })
           })
           .catch(() => undefined)
-        void fetchHostPowerAvailable()
+        void fetchHostPower()
           .then((hostPower) => {
             setLoaded({ hostPower })
           })
           .catch(() => {
-            setLoaded({ hostPower: false })
+            setLoaded({ hostPower: 'not-set-up' })
           })
       })
       .catch(() => {
